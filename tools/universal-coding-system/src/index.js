@@ -143,10 +143,10 @@ export async function walkFiles(rootPath, options = {}) {
         if (stat.size > maxFileBytes) {
           results.push({ path: path.relative(root, absolute).split(path.sep).join("/"),
             size: stat.size, skipped: "file-too-large" });
-          continue;
+        } else {
+          results.push({ path: path.relative(root, absolute).split(path.sep).join("/"),
+            size: stat.size, language: detectLanguage(absolute), absolute, stat });
         }
-        results.push({ path: path.relative(root, absolute).split(path.sep).join("/"),
-          size: stat.size, language: detectLanguage(absolute), absolute, stat });
         if (results.length > maxFiles) throw new Error("Maximum file count exceeded");
       }
     }
