@@ -9,7 +9,7 @@
 - Excluded only the new UCS subtree from the inherited Apple-specific copyright insertion hook and added `SPDX-License-Identifier: BSD-3-Clause` to the UCS source/test files. This prevents false Apple copyright attribution while preserving the repository's BSD-3-Clause license scope.
 
 ## Regression evidence
-- [UCS CI run 49150969366](https://github.com/eibethsgm-oss/coreai-optimization/actions/runs/49150969366): Node 20, 22, and 24 each passed all 10 tests; configuration validation passed.
+- [UCS CI run 49151469336](https://github.com/eibethsgm-oss/coreai-optimization/actions/runs/49151469336): Node 20, 22, and 24 each passed all 11 tests; configuration validation passed.
 - The earlier repository-wide `make check` failed because the inherited pre-commit hook inserted `Copyright 2026 Apple Inc.` into the new UCS files. The hook exclusion and SPDX identifiers address that exact mutation without asserting Apple authorship.
 - A new full repository-wide `make check` has not yet been verified after this change.
 
