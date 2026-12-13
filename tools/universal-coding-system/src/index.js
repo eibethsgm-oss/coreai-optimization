@@ -137,6 +137,9 @@ async function safeReadFile(filePath, expectedStat, maxBytes) {
 }
 
 async function readDirectoryEntries(directory) {
+  if (process.platform !== "linux" && process.platform !== "darwin") {
+    throw new Error("Secure descriptor-relative directory enumeration is unsupported on this platform; refusing traversal");
+  }
   const noFollow = constants.O_NOFOLLOW ?? 0;
   const directoryFlag = constants.O_DIRECTORY ?? 0;
   const handle = await open(directory, constants.O_RDONLY | directoryFlag | noFollow);
