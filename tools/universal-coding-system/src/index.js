@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
