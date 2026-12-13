@@ -10,7 +10,7 @@
 - Added regression coverage for file growth after discovery, symlink traversal, and null-hash comparison.
 
 ## Regression evidence
-- [UCS CI run 49150347979](https://github.com/eibethsgm-oss/coreai-optimization/actions/runs/49150347979): Node 20, 22, and 24 jobs passed; 9 tests passed in each job; configuration validation completed.
+- [UCS CI run 49150576987](https://github.com/eibethsgm-oss/coreai-optimization/actions/runs/49150576987): Node 20, 22, and 24 jobs passed; 9 tests passed in each job; configuration validation completed.
 - Earlier pre-merge runs failed because this remediation branch did not yet include the separate UCS feature branch. PR #2 is now based on `feat/ucs-v0.2.0`, and the source branch is integrated as a merge commit.
 - The prior repository-wide pre-commit failure remains a separate provenance decision: generated Apple copyright headers must be reviewed by the maintainer. This PR does not invent or change copyright ownership.
 
