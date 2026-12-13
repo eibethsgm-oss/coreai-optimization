@@ -1,0 +1,45 @@
+name: UCS CI
+
+on:
+  push:
+    branches: [main, "feat/ucs-v0.2.0"]
+    paths:
+      - "tools/universal-coding-system/**"
+      - ".github/workflows/ucs-ci.yml"
+  pull_request:
+    paths:
+      - "tools/universal-coding-system/**"
+      - ".github/workflows/ucs-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ucs-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} / UCS
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    defaults:
+      run:
+        working-directory: tools/universal-coding-system
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: npm run lint
+      - name: Regression tests
+        run: npm test
+      - name: Validate UCS configuration
+        run: node src/cli.js validate .
