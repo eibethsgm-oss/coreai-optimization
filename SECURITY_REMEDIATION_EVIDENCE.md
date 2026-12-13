@@ -1,49 +1,23 @@
 # Security Remediation Evidence — 2026-12-14
 
-## Scope and disposition
-This PR records verified findings and establishes a reviewable remediation baseline. It does **not** claim that the underlying defects are fixed. The branch is based on `main` at `5867243974ac89822aac69e031da1c50abdaa562`. Existing UCS work remains on `feat/ucs-v0.2.0`; this branch is separate.
+## Implemented in this PR
+- Replaced unbounded `FileHandle.readFile()` with descriptor-based chunked reads that enforce the byte ceiling during the read and compare descriptor identity/size/timestamps before and after.
+- Directory traversal now opens directories with no-follow/directory flags and enumerates through the opened descriptor on Linux (`/proc/self/fd`) and macOS (`/dev/fd`). Unsupported platforms fail closed rather than using path-based traversal.
+- Manifest comparison reports entries without two valid SHA-256 hashes as `indeterminate`, never as unchanged.
+- Pinned UCS workflow actions to verified full commit SHAs:
+  - `actions/checkout@11d5960a326750d5838078e36cf38b85af677262` (v4)
+  - `actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020` (v4)
+- Added regression coverage for file growth after discovery, symlink traversal, and null-hash comparison.
 
-## Evidence-backed findings
+## Regression evidence
+- [UCS CI run 49150347979](https://github.com/eibethsgm-oss/coreai-optimization/actions/runs/49150347979): Node 20, 22, and 24 jobs passed; 9 tests passed in each job; configuration validation completed.
+- Earlier pre-merge runs failed because this remediation branch did not yet include the separate UCS feature branch. PR #2 is now based on `feat/ucs-v0.2.0`, and the source branch is integrated as a merge commit.
+- The prior repository-wide pre-commit failure remains a separate provenance decision: generated Apple copyright headers must be reviewed by the maintainer. This PR does not invent or change copyright ownership.
 
-### COREAI-01 — CI check failure caused by mutating pre-commit hooks
-- Evidence: [Actions run 49117130784](https://github.com/eibethsgm-oss/coreai-optimization/actions/runs/49117130784).
-- Job: `Linux / make check`.
-- Log reports: `pre-commit hook(s) made changes`, followed by a diff and non-zero exit.
-- The displayed diff inserts Apple copyright/BSD-3-Clause headers into:
-  - `tools/universal-coding-system/src/cli.js`
-  - `tools/universal-coding-system/src/index.js`
-  - `tools/universal-coding-system/tests/ucs.test.js`
-- This is a CI/reproducibility failure and a provenance/licensing review item. Do not retain generated attribution without confirming authorship and applicable license.
-
-### COREAI-02 — File read limit is not enforced during the read
-- Evidence: `tools/universal-coding-system/src/index.js`, `safeReadFile()`.
-- The function checks path metadata, opens the file, checks descriptor metadata, then calls `handle.readFile()` without a streaming byte cap.
-- A file that grows after the size check can cause memory consumption beyond the configured bound.
-- Required remediation: bounded descriptor reads, hard byte limit while reading, and regression tests for concurrent growth.
-
-### COREAI-03 — Directory traversal has a path-based race window
-- Evidence: `tools/universal-coding-system/src/index.js`, `walkFiles()`.
-- The implementation uses `lstat()` and subsequently traverses a pathname. A directory can be replaced between those operations.
-- Required remediation: descriptor-relative traversal where supported, or explicitly documented platform-specific mitigation and race tests.
-
-### COREAI-04 — Workflow action references are mutable tags
-- Evidence: [UCS workflow](https://github.com/eibethsgm-oss/coreai-optimization/blob/main/.github/workflows/ci.yml).
-- Workflow dependencies use version tags rather than immutable full commit SHAs.
-- Required remediation: pin third-party actions to verified full-length commit SHAs and retain readable version comments.
-
-## Verification state
-- UCS test workflow was reported successful in run 49117130702.
-- The repository `make check` job failed in run 49117130784.
-- A passing UCS-specific test run does not override the failing repository-wide check.
-- No code remediation or clean rerun is included in this evidence-only commit.
-
-## Acceptance criteria
-1. `make check` passes without hooks modifying the worktree.
-2. Bounded-read tests prove memory/byte limits under file growth and replacement.
-3. Traversal tests cover symlink and directory replacement races.
-4. Action pins are verified against upstream release SHAs.
-5. License/provenance review approves all new file headers.
-6. Full CI passes on the remediation branch.
+## Residual risks / required maintainer action
+- Windows is deliberately fail-closed for traversal until a safe descriptor-relative directory enumeration implementation is available there.
+- Full repository `make check` and the pre-commit provenance issue must be independently re-run/reviewed; the UCS matrix result does not prove all repository checks pass.
+- Branch protection is a GitHub settings control and is not changed by this source PR.
 
 ## Safety
-No changes to `main`; no force-push; no merge or deployment performed.
+No `main` changes, force-push, merge, deployment, or release publication performed.
