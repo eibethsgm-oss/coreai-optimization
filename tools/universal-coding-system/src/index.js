@@ -151,6 +151,7 @@ async function readDirectoryEntries(directory) {
       throw new Error("Directory changed during traversal");
     }
 
+    // Only Linux and macOS descriptor paths are supported; unsupported systems fail closed.
     // Linux and macOS expose an opened directory descriptor through these paths,
     // so enumeration stays anchored to the verified handle instead of re-resolving
     // the original pathname. Other platforms use a checked path fallback.
