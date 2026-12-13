@@ -42,13 +42,24 @@ test("walk is deterministic, bounded and skips symlinks/generated folders", asyn
   await writeFile(path.join(root, "b.py"), "print('b')");
   await writeFile(path.join(root, "a.js"), "console.log('a')");
   await writeFile(path.join(root, "vendor", "ignored.js"), "ignored");
-  const outside = path.join(root, "..", "outside-ucs-test");
+  const outside = `${root}-outside`;
   await writeFile(outside, "outside");
   await symlink(outside, path.join(root, "linked.txt"));
   const files = await walkFiles(root, { ignore: ["vendor"] });
   assert.deepEqual(files.map((item) => item.path), ["a.js", "b.py"]);
   await assert.rejects(walkFiles(root, { maxFiles: 1 }), /Maximum file count/);
   await rm(outside, { force: true });
+});
+
+
+test("counts oversized files against the traversal limit", async (t) => {
+  const root = await fixture(t);
+  await writeFile(path.join(root, "large-a.bin"), "12345");
+  await writeFile(path.join(root, "large-b.bin"), "67890");
+  await assert.rejects(
+    walkFiles(root, { maxFiles: 1, maxFileBytes: 2 }),
+    /Maximum file count exceeded/
+  );
 });
 
 test("security scanner reports secrets and risky execution patterns", async (t) => {
