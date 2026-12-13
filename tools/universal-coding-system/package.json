@@ -1,0 +1,16 @@
+{
+  "name": "@eibethsgm/universal-coding-system",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Deterministic, non-executing multi-language project inspection and security manifest toolkit.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "lint": "node --check src/index.js && node --check src/cli.js && node --check tests/ucs.test.js",
+    "test": "node --test",
+    "validate": "node src/cli.js validate .",
+    "security": "node src/cli.js security .",
+    "manifest": "node src/cli.js manifest ."
+  },
+  "license": "BSD-3-Clause"
+}
