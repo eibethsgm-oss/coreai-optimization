@@ -5,7 +5,7 @@
 - Directory traversal opens directories with no-follow/directory flags and enumerates through the opened descriptor on Linux (`/proc/self/fd`) and macOS (`/dev/fd`). Unsupported platforms fail closed.
 - Manifest comparison reports entries without two valid SHA-256 hashes as `indeterminate`, never as unchanged.
 - Pinned UCS workflow actions to verified full commit SHAs.
-- Added regression coverage for file growth, symlink traversal, null-hash comparison, and licensing-header provenance.
+- Added regression coverage for file growth, directory replacement after discovery, symlink traversal, null-hash comparison, and licensing-header provenance.
 - Excluded only the new UCS subtree from the inherited Apple-specific copyright insertion hook and added `SPDX-License-Identifier: BSD-3-Clause` to the UCS source/test files. This prevents false Apple copyright attribution while preserving the repository's BSD-3-Clause license scope.
 
 ## Regression evidence
