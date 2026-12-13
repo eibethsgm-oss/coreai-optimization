@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, symlink, writeFile, appendFile, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile, appendFile, readFile, rename } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -118,4 +118,18 @@ test("UCS source files use the repository license without upstream copyright att
     assert.doesNotMatch(content, /Copyright 2026 Apple Inc\./);
   }
   assert.match(hookConfig, /tools\/universal-coding-system\//);
+});
+
+test("directory replacement after discovery cannot redirect a file read", async (t) => {
+  const root = await fixture(t);
+  const nested = path.join(root, "nested");
+  const outside = await mkdtemp(path.join(os.tmpdir(), "ucs-outside-dir-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await mkdir(nested);
+  await writeFile(path.join(nested, "target.js"), "safe original");
+  await writeFile(path.join(outside, "target.js"), 'const api_key = "outside-secret-value";');
+  const discovered = await walkFiles(root);
+  await rename(nested, path.join(root, "nested-original"));
+  await symlink(outside, nested, "dir");
+  assert.deepEqual(await scanSecurity(discovered), []);
 });
