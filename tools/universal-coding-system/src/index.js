@@ -44,13 +44,10 @@ const EXTENSION_MAP = new Map(
   LANGUAGE_REGISTRY.flatMap((item) => item.extensions.map((ext) => [ext, item.id]))
 );
 const SPECIAL_FILES = new Map([
-  ["dockerfile", "dockerfile"],
-  ["makefile", "makefile"],
-  [".gitignore", "gitignore"],
-  [".dockerignore", "dockerignore"],
+  ["dockerfile", "dockerfile"], ["makefile", "makefile"],
+  [".gitignore", "gitignore"], [".dockerignore", "dockerignore"],
   [".editorconfig", "editorconfig"]
 ]);
-
 const DEFAULT_IGNORE = new Set([
   ".git", "node_modules", ".venv", "venv", "__pycache__",
   "dist", "build", "coverage", ".next"
@@ -66,6 +63,11 @@ function assertSafeInteger(value, name, min, max) {
   if (!Number.isSafeInteger(value) || value < min || value > max) {
     throw new TypeError(`${name} must be an integer between ${min} and ${max}`);
   }
+}
+
+function sameFile(a, b) {
+  return a.isDirectory() === b.isDirectory() &&
+    a.isFile() === b.isFile() && a.dev === b.dev && a.ino === b.ino;
 }
 
 export function validateConfig(config) {
@@ -98,17 +100,65 @@ export function validateConfig(config) {
   return config;
 }
 
+/**
+ * Read only from the already-opened file descriptor. The byte limit is enforced
+ * while reading, not only from the size observed before the read (which can race).
+ */
 async function safeReadFile(filePath, expectedStat, maxBytes) {
   if (expectedStat.size > maxBytes) return null;
   const noFollow = constants.O_NOFOLLOW ?? 0;
   const handle = await open(filePath, constants.O_RDONLY | noFollow);
   try {
-    const actual = await handle.stat();
-    if (!actual.isFile() || actual.size > maxBytes ||
-        actual.dev !== expectedStat.dev || actual.ino !== expectedStat.ino) {
-      return null;
+    const before = await handle.stat();
+    if (!before.isFile() || before.size > maxBytes ||
+        before.dev !== expectedStat.dev || before.ino !== expectedStat.ino) return null;
+
+    const chunks = [];
+    const chunkSize = Math.min(64 * 1024, maxBytes + 1);
+    const buffer = Buffer.allocUnsafe(chunkSize);
+    let position = 0;
+    while (position <= maxBytes) {
+      const length = Math.min(buffer.length, maxBytes + 1 - position);
+      const { bytesRead } = await handle.read(buffer, 0, length, position);
+      if (bytesRead === 0) break;
+      position += bytesRead;
+      if (position > maxBytes) return null;
+      chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
     }
-    return await handle.readFile();
+
+    const after = await handle.stat();
+    if (position !== before.size || after.size !== before.size ||
+        after.dev !== before.dev || after.ino !== before.ino ||
+        after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) return null;
+    return Buffer.concat(chunks, position);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readDirectoryEntries(directory) {
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  const directoryFlag = constants.O_DIRECTORY ?? 0;
+  const handle = await open(directory, constants.O_RDONLY | directoryFlag | noFollow);
+  try {
+    const opened = await handle.stat();
+    const current = await lstat(directory);
+    if (!opened.isDirectory() || current.isSymbolicLink() || !sameFile(opened, current)) {
+      throw new Error("Directory changed during traversal");
+    }
+
+    // Linux and macOS expose an opened directory descriptor through these paths,
+    // so enumeration stays anchored to the verified handle instead of re-resolving
+    // the original pathname. Other platforms use a checked path fallback.
+    const descriptorPath = process.platform === "linux"
+      ? `/proc/self/fd/${handle.fd}`
+      : process.platform === "darwin" ? `/dev/fd/${handle.fd}` : directory;
+    const entries = await readdir(descriptorPath, { withFileTypes: true });
+    const after = await handle.stat();
+    const pathAfter = await lstat(directory);
+    if (!sameFile(opened, after) || pathAfter.isSymbolicLink() ||
+        !sameFile(opened, pathAfter)) throw new Error("Directory changed during traversal");
+    return entries;
   } finally {
     await handle.close();
   }
@@ -125,12 +175,14 @@ export async function walkFiles(rootPath, options = {}) {
 
   const root = await realpath(rootPath);
   const rootStat = await lstat(root);
-  if (!rootStat.isDirectory()) throw new TypeError("Project root must be a directory");
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
+    throw new TypeError("Project root must be a real directory");
+  }
   const results = [];
 
   async function visit(directory, depth) {
     if (depth > maxDepth) throw new Error("Maximum directory depth exceeded");
-    const entries = await readdir(directory, { withFileTypes: true });
+    const entries = await readDirectoryEntries(directory);
     entries.sort((a, b) => a.name.localeCompare(b.name, "en"));
     for (const entry of entries) {
       if (ignore.has(entry.name)) continue;
@@ -217,21 +269,32 @@ export async function createManifest(rootPath, options = {}) {
   }
   const canonical = JSON.stringify(entries);
   return {
-    version: VERSION,
-    algorithm: "sha256",
-    files: entries,
+    version: VERSION, algorithm: "sha256", files: entries,
     digest: createHash("sha256").update(canonical).digest("hex")
   };
 }
 
+/**
+ * Missing hashes are not evidence of equality. Report them as indeterminate
+ * instead of silently treating null === null as an unchanged file.
+ */
 export function compareManifests(before, after) {
   const left = new Map(before.files.map((item) => [item.path, item]));
   const right = new Map(after.files.map((item) => [item.path, item]));
   const added = [...right.keys()].filter((key) => !left.has(key)).sort();
   const removed = [...left.keys()].filter((key) => !right.has(key)).sort();
-  const changed = [...right.keys()].filter((key) =>
-    left.has(key) && left.get(key).sha256 !== right.get(key).sha256).sort();
-  return { added, removed, changed };
+  const changed = [];
+  const indeterminate = [];
+  for (const key of [...right.keys()].filter((item) => left.has(item)).sort()) {
+    const oldEntry = left.get(key);
+    const newEntry = right.get(key);
+    if (typeof oldEntry.sha256 !== "string" || typeof newEntry.sha256 !== "string") {
+      indeterminate.push(key);
+    } else if (oldEntry.sha256 !== newEntry.sha256) {
+      changed.push(key);
+    }
+  }
+  return { added, removed, changed, indeterminate };
 }
 
 export async function inspectProject(rootPath, options = {}) {

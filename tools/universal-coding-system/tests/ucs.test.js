@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile, appendFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -15,11 +15,9 @@ async function fixture(t) {
 }
 
 const validConfig = () => ({
-  version: "0.2.0",
-  root: ".",
+  version: "0.2.0", root: ".",
   limits: { maxFiles: 20, maxDepth: 5, maxFileBytes: 4096, maxScanBytes: 2048 },
-  ignore: ["vendor"],
-  security: { failOn: "high" }
+  ignore: ["vendor"], security: { failOn: "high" }
 });
 
 test("detects common languages and special files", () => {
@@ -51,23 +49,17 @@ test("walk is deterministic, bounded and skips symlinks/generated folders", asyn
   await rm(outside, { force: true });
 });
 
-
 test("counts oversized files against the traversal limit", async (t) => {
   const root = await fixture(t);
   await writeFile(path.join(root, "large-a.bin"), "12345");
   await writeFile(path.join(root, "large-b.bin"), "67890");
-  await assert.rejects(
-    walkFiles(root, { maxFiles: 1, maxFileBytes: 2 }),
-    /Maximum file count exceeded/
-  );
+  await assert.rejects(walkFiles(root, { maxFiles: 1, maxFileBytes: 2 }), /Maximum file count exceeded/);
 });
 
 test("security scanner reports secrets and risky execution patterns", async (t) => {
   const root = await fixture(t);
-  await writeFile(path.join(root, "unsafe.js"),
-    'const api_key = "not-a-real-secret-value"; eval("x");');
-  const files = await walkFiles(root);
-  const findings = await scanSecurity(files);
+  await writeFile(path.join(root, "unsafe.js"), 'const api_key = "not-a-real-secret-value"; eval("x");');
+  const findings = await scanSecurity(await walkFiles(root));
   assert.ok(findings.some((item) => item.rule === "generic-secret-assignment"));
   assert.ok(findings.some((item) => item.rule === "dynamic-eval"));
 });
@@ -76,11 +68,40 @@ test("manifest is deterministic and detects content changes", async (t) => {
   const root = await fixture(t);
   await writeFile(path.join(root, "main.py"), "print('one')");
   const first = await createManifest(root);
-  const same = await createManifest(root);
-  assert.equal(first.digest, same.digest);
+  assert.equal(first.digest, (await createManifest(root)).digest);
   await writeFile(path.join(root, "main.py"), "print('two')");
-  const next = await createManifest(root);
-  assert.deepEqual(compareManifests(first, next), {
-    added: [], removed: [], changed: ["main.py"]
+  assert.deepEqual(compareManifests(first, await createManifest(root)), {
+    added: [], removed: [], changed: ["main.py"], indeterminate: []
   });
+});
+
+test("manifest comparison treats missing hashes as indeterminate, not equal", () => {
+  const result = compareManifests(
+    { files: [{ path: "x.js", size: 1, skipped: "changed" }] },
+    { files: [{ path: "x.js", size: 1, skipped: "changed" }] }
+  );
+  assert.deepEqual(result, {
+    added: [], removed: [], changed: [], indeterminate: ["x.js"]
+  });
+});
+
+test("bounded reads skip a file that grows after discovery", async (t) => {
+  const root = await fixture(t);
+  const file = path.join(root, "grow.js");
+  await writeFile(file, "a".repeat(8));
+  const discovered = await walkFiles(root, { maxFileBytes: 32 });
+  await appendFile(file, "b".repeat(64));
+  const findings = await scanSecurity(discovered, { maxScanBytes: 32 });
+  assert.deepEqual(findings, []);
+  const manifest = await createManifest(root, { maxFileBytes: 32 });
+  assert.equal(manifest.files[0].skipped, "file-too-large");
+});
+
+test("directory symlinks are never traversed", async (t) => {
+  const root = await fixture(t);
+  const outside = await mkdtemp(path.join(os.tmpdir(), "ucs-outside-"));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await writeFile(path.join(outside, "secret.js"), "const x = 1");
+  await symlink(outside, path.join(root, "linked-dir"), "dir");
+  assert.deepEqual(await walkFiles(root), []);
 });
