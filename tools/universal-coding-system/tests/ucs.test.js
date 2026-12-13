@@ -1,5 +1,6 @@
+// SPDX-License-Identifier: BSD-3-Clause
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, symlink, writeFile, appendFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile, appendFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -104,4 +105,17 @@ test("directory symlinks are never traversed", async (t) => {
   await writeFile(path.join(outside, "secret.js"), "const x = 1");
   await symlink(outside, path.join(root, "linked-dir"), "dir");
   assert.deepEqual(await walkFiles(root), []);
+});
+
+test("UCS source files use the repository license without upstream copyright attribution", async () => {
+  const [source, cli, hookConfig] = await Promise.all([
+    readFile(new URL("../src/index.js", import.meta.url), "utf8"),
+    readFile(new URL("../src/cli.js", import.meta.url), "utf8"),
+    readFile(new URL("../../../.pre-commit-config.yaml", import.meta.url), "utf8")
+  ]);
+  for (const content of [source, cli]) {
+    assert.match(content, /^\/\/ SPDX-License-Identifier: BSD-3-Clause/m);
+    assert.doesNotMatch(content, /Copyright 2026 Apple Inc\./);
+  }
+  assert.match(hookConfig, /tools\/universal-coding-system\//);
 });
