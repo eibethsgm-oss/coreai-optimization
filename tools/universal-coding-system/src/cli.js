@@ -5,6 +5,15 @@ import {
   createManifest, inspectProject, scanSecurity, validateConfig, walkFiles
 } from "./index.js";
 
+function severityThreshold(failOn) {
+  return ({ high: 3, medium: 2, low: 1, none: Infinity })[failOn];
+}
+
+function hasBlockingFinding(findings, failOn) {
+  const rank = { low: 1, medium: 2, high: 3 };
+  return findings.some((item) => rank[item.severity] >= severityThreshold(failOn));
+}
+
 function usage() {
   console.error("Usage: node src/cli.js <detect|validate|security|manifest> [project-root]");
 }
@@ -33,16 +42,15 @@ async function main() {
   if (command === "detect" || command === "validate") {
     const result = await inspectProject(root, options);
     console.log(JSON.stringify(result, null, 2));
-    if (command === "validate" && result.findings.some((item) =>
-      item.severity === config.security.failOn ||
-      (config.security.failOn === "high" && item.severity === "high"))) {
+    if (command === "validate" &&
+        hasBlockingFinding(result.findings, config.security.failOn)) {
       process.exitCode = 1;
     }
   } else if (command === "security") {
     const files = await walkFiles(root, options);
     const findings = await scanSecurity(files, options);
     console.log(JSON.stringify({ findings }, null, 2));
-    if (findings.some((item) => item.severity === config.security.failOn)) process.exitCode = 1;
+    if (hasBlockingFinding(findings, config.security.failOn)) process.exitCode = 1;
   } else {
     console.log(JSON.stringify(await createManifest(root, options), null, 2));
   }
